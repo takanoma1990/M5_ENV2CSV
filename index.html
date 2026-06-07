@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>ENV Logger — M5StickS3</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#f3efe6; --card:#fbfaf6; --ink:#23211c; --muted:#807c70;
+    --line:#d9d4c6; --amber:#b5630f; --amber-bg:#f6e7d3;
+    --teal:#0f6e56; --teal-bg:#dcefe7; --red:#a32d2d;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--paper); color:var(--ink);
+    font-family:"IBM Plex Sans",sans-serif; line-height:1.5;
+    padding:18px 16px calc(28px + env(safe-area-inset-bottom));
+    max-width:560px; margin:0 auto;
+    -webkit-font-smoothing:antialiased;
+  }
+  .top{display:flex; align-items:center; justify-content:space-between; margin-bottom:18px;}
+  .top h1{font-size:17px; font-weight:600; margin:0; letter-spacing:.01em;}
+  .top .sub{font-size:12px; color:var(--muted); margin-top:2px;}
+  .pill{font-family:"IBM Plex Mono",monospace; font-size:12px; font-weight:500;
+    padding:5px 11px; border-radius:999px; white-space:nowrap;
+    background:var(--line); color:var(--muted);}
+  .pill.on{background:var(--teal-bg); color:var(--teal);}
+  .pill.busy{background:var(--amber-bg); color:var(--amber);}
+  .pill.err{background:#f3d6d6; color:var(--red);}
+
+  button{
+    font-family:"IBM Plex Sans",sans-serif; font-size:15px; font-weight:500;
+    border:1px solid var(--line); background:var(--card); color:var(--ink);
+    border-radius:12px; padding:13px 16px; cursor:pointer; -webkit-tap-highlight-color:transparent;
+    transition:transform .05s ease, background .15s ease;
+  }
+  button:active{transform:scale(.985);}
+  button:disabled{opacity:.4; cursor:default;}
+  .connect{width:100%; font-size:16px; font-weight:600; padding:16px;
+    background:var(--ink); color:var(--paper); border-color:var(--ink);}
+  .connect.connected{background:var(--card); color:var(--red); border-color:var(--line);}
+
+  .readouts{display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin:18px 0;}
+  .ro{background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 10px; text-align:center;}
+  .ro .lab{font-size:11px; color:var(--muted); letter-spacing:.08em; text-transform:uppercase;}
+  .ro .val{font-family:"IBM Plex Mono",monospace; font-weight:600; font-size:30px; line-height:1.1; margin-top:6px; color:var(--amber);}
+  .ro .unit{font-family:"IBM Plex Mono",monospace; font-size:12px; color:var(--muted); margin-top:1px;}
+
+  .meta{display:flex; justify-content:space-between; font-family:"IBM Plex Mono",monospace;
+    font-size:12px; color:var(--muted); margin:2px 2px 16px;}
+  .meta b{color:var(--ink); font-weight:600;}
+
+  .row{display:flex; gap:10px; margin-bottom:10px;}
+  .row button{flex:1;}
+  .row .rec{flex:1.2;}
+  .rec.paused{color:var(--amber); border-color:var(--amber);}
+
+  details{background:var(--card); border:1px solid var(--line); border-radius:12px; padding:0 14px; margin-top:6px;}
+  summary{font-size:13px; color:var(--muted); padding:12px 0; cursor:pointer; list-style:none;}
+  summary::-webkit-details-marker{display:none;}
+  table{width:100%; border-collapse:collapse; font-family:"IBM Plex Mono",monospace; font-size:12px;}
+  td,th{padding:5px 4px; text-align:right; border-top:1px solid var(--line); color:var(--ink);}
+  th{color:var(--muted); font-weight:500; text-align:right;}
+  td:first-child,th:first-child{text-align:left; color:var(--muted);}
+
+  .foot{font-size:11px; color:var(--muted); line-height:1.6; margin-top:18px;}
+  .foot code{font-family:"IBM Plex Mono",monospace; background:var(--line); padding:1px 5px; border-radius:4px;}
+</style>
+</head>
+<body>
+
+  <div class="top">
+    <div>
+      <h1>ENV Logger</h1>
+      <div class="sub">M5StickS3 · ENV-III</div>
+    </div>
+    <span id="status" class="pill">未接続</span>
+  </div>
+
+  <button id="connectBtn" class="connect">接続する</button>
+
+  <div class="readouts">
+    <div class="ro"><div class="lab">Temp</div><div class="val" id="vTemp">--.-</div><div class="unit">°C</div></div>
+    <div class="ro"><div class="lab">Hum</div><div class="val" id="vHum">--.-</div><div class="unit">%</div></div>
+    <div class="ro"><div class="lab">Pres</div><div class="val" id="vPres">----</div><div class="unit">hPa</div></div>
+  </div>
+
+  <div class="meta">
+    <span>記録: <b id="count">0</b> 件</span>
+    <span id="lastTs">--:--:--</span>
+  </div>
+
+  <div class="row">
+    <button id="recBtn" class="rec" disabled>記録停止</button>
+    <button id="clearBtn" disabled>クリア</button>
+  </div>
+  <div class="row">
+    <button id="shareBtn" disabled>共有 / 保存</button>
+    <button id="dlBtn" disabled>ダウンロード</button>
+    <button id="copyBtn" disabled>コピー</button>
+  </div>
+
+  <details>
+    <summary>最近の記録</summary>
+    <table>
+      <thead><tr><th>time</th><th>temp</th><th>hum</th><th>pres</th></tr></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </details>
+
+  <p class="foot">
+    iOS では Safari でなく <b>Bluefy</b> など Web Bluetooth 対応ブラウザで開いてください。HTTPS（GitHub Pages 等）必須です。
+    保存形式: <code>timestamp,temp_C,hum_pct,pres_hPa</code>
+  </p>
+
+<script>
+  const SERVICE = "4fafc201-1fb5-459e-8fcc-c5c9c331914b";
+  const CHAR    = "beb5483e-36e1-4688-b7f5-ea07361b26a8";
+
+  const $ = id => document.getElementById(id);
+  let device = null, characteristic = null;
+  let recording = true;
+  let rows = [];                       // [ [ts, temp, hum, pres], ... ]
+  const startStamp = fileStamp(new Date());
+  const filename = "env_log_" + startStamp + ".csv";
+
+  function pad(n,l=2){ return String(n).padStart(l,"0"); }
+  function fileStamp(d){
+    return d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+"_"+
+           pad(d.getHours())+pad(d.getMinutes())+pad(d.getSeconds());
+  }
+  function nowStamp(){
+    const d=new Date();
+    return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+" "+
+           pad(d.getHours())+":"+pad(d.getMinutes())+":"+pad(d.getSeconds())+"."+pad(d.getMilliseconds(),3);
+  }
+  function setStatus(text, cls){ const s=$("status"); s.textContent=text; s.className="pill "+(cls||""); }
+
+  function setExportEnabled(on){
+    $("shareBtn").disabled=!on; $("dlBtn").disabled=!on; $("copyBtn").disabled=!on; $("clearBtn").disabled=!on;
+  }
+
+  async function connect(){
+    if(!navigator.bluetooth){
+      setStatus("非対応ブラウザ","err");
+      alert("このブラウザは Web Bluetooth に対応していません。iOS では Bluefy などで開いてください。");
+      return;
+    }
+    try{
+      setStatus("検索中…","busy");
+      device = await navigator.bluetooth.requestDevice({
+        filters:[{ name:"M5StickS3-ENV" }, { services:[SERVICE] }],
+        optionalServices:[SERVICE]
+      });
+      device.addEventListener("gattserverdisconnected", onDisconnected);
+      setStatus("接続中…","busy");
+      const server = await device.gatt.connect();
+      const service = await server.getPrimaryService(SERVICE);
+      characteristic = await service.getCharacteristic(CHAR);
+      await characteristic.startNotifications();
+      characteristic.addEventListener("characteristicvaluechanged", onData);
+      setStatus("接続済み","on");
+      $("connectBtn").textContent="切断する";
+      $("connectBtn").classList.add("connected");
+      $("recBtn").disabled=false;
+      setExportEnabled(rows.length>0);
+      tryWakeLock();
+    }catch(e){
+      setStatus("未接続","");
+      if(e && e.name!=="NotFoundError"){ console.log(e); }
+    }
+  }
+
+  function disconnect(){
+    if(device && device.gatt.connected){ device.gatt.disconnect(); }
+    else onDisconnected();
+  }
+
+  function onDisconnected(){
+    characteristic=null;
+    setStatus("未接続","");
+    $("connectBtn").textContent="接続する";
+    $("connectBtn").classList.remove("connected");
+    $("recBtn").disabled=true;
+  }
+
+  function onData(e){
+    const text = new TextDecoder().decode(e.target.value);
+    const p = text.split(",");
+    if(p.length<3) return;
+    const t=parseFloat(p[0]), h=parseFloat(p[1]), pr=parseFloat(p[2]);
+    if(isNaN(t)||isNaN(h)||isNaN(pr)) return;
+
+    $("vTemp").textContent=t.toFixed(1);
+    $("vHum").textContent=h.toFixed(1);
+    $("vPres").textContent=pr.toFixed(1);
+
+    if(!recording) return;
+    const ts=nowStamp();
+    rows.push([ts, t.toFixed(1), h.toFixed(1), pr.toFixed(1)]);
+    $("count").textContent=rows.length;
+    $("lastTs").textContent=ts.slice(11);
+    setExportEnabled(true);
+    renderRecent();
+  }
+
+  function renderRecent(){
+    const tb=$("tbody");
+    const recent=rows.slice(-8).reverse();
+    tb.innerHTML=recent.map(r=>
+      "<tr><td>"+r[0].slice(11,19)+"</td><td>"+r[1]+"</td><td>"+r[2]+"</td><td>"+r[3]+"</td></tr>"
+    ).join("");
+  }
+
+  function buildCSV(){
+    return "timestamp,temp_C,hum_pct,pres_hPa\n" + rows.map(r=>r.join(",")).join("\n") + "\n";
+  }
+
+  async function share(){
+    const csv=buildCSV();
+    try{
+      const file=new File([csv],filename,{type:"text/csv"});
+      if(navigator.canShare && navigator.canShare({files:[file]})){
+        await navigator.share({files:[file], title:filename});
+        return;
+      }
+    }catch(e){ /* fall through */ }
+    try{
+      if(navigator.share){ await navigator.share({title:filename, text:csv}); return; }
+    }catch(e){}
+    download();
+  }
+
+  function download(){
+    const blob=new Blob([buildCSV()],{type:"text/csv"});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement("a");
+    a.href=url; a.download=filename; document.body.appendChild(a); a.click();
+    setTimeout(()=>{ URL.revokeObjectURL(url); a.remove(); },1500);
+  }
+
+  async function copy(){
+    try{ await navigator.clipboard.writeText(buildCSV()); flash($("copyBtn"),"コピー済み"); }
+    catch(e){ alert("コピーできませんでした"); }
+  }
+
+  function flash(btn,msg){
+    const old=btn.textContent; btn.textContent=msg;
+    setTimeout(()=>{ btn.textContent=old; },1200);
+  }
+
+  function toggleRec(){
+    recording=!recording;
+    $("recBtn").textContent = recording ? "記録停止" : "記録再開";
+    $("recBtn").classList.toggle("paused", !recording);
+  }
+
+  function clearAll(){
+    if(rows.length && !confirm("記録した "+rows.length+" 件を消去しますか？")) return;
+    rows=[]; $("count").textContent="0"; $("lastTs").textContent="--:--:--";
+    $("tbody").innerHTML=""; setExportEnabled(false);
+  }
+
+  let wakeLock=null;
+  async function tryWakeLock(){
+    try{ if("wakeLock" in navigator){ wakeLock=await navigator.wakeLock.request("screen"); } }catch(e){}
+  }
+
+  $("connectBtn").addEventListener("click", ()=>{
+    if(device && device.gatt && device.gatt.connected) disconnect(); else connect();
+  });
+  $("recBtn").addEventListener("click", toggleRec);
+  $("clearBtn").addEventListener("click", clearAll);
+  $("shareBtn").addEventListener("click", share);
+  $("dlBtn").addEventListener("click", download);
+  $("copyBtn").addEventListener("click", copy);
+</script>
+</body>
+</html>
