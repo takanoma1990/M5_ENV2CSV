@@ -94,6 +94,11 @@
     <span id="lastTs">--:--:--</span>
   </div>
 
+  <div class="meta">
+    <span>GPS</span>
+    <span id="loc">取得待ち…</span>
+  </div>
+
   <div class="row">
     <button id="recBtn" class="rec" disabled>記録停止</button>
     <button id="clearBtn" disabled>クリア</button>
@@ -114,7 +119,8 @@
 
   <p class="foot">
     iOS では Safari でなく <b>Bluefy</b> など Web Bluetooth 対応ブラウザで開いてください。HTTPS（GitHub Pages 等）必須です。
-    保存形式: <code>timestamp,temp_C,hum_pct,pres_hPa</code>
+    位置情報は端末の GPS から取得します（Bluefy に位置情報の許可が必要）。
+    保存形式: <code>timestamp,temp_C,hum_pct,pres_hPa,lat,lon,alt_m,h_acc_m</code>
   </p>
 
 <script>
@@ -124,7 +130,9 @@
   const $ = id => document.getElementById(id);
   let device = null, characteristic = null;
   let recording = true;
-  let rows = [];                       // [ [ts, temp, hum, pres], ... ]
+  let rows = [];                       // [ [ts, temp, hum, pres, lat, lon, alt, acc], ... ]
+  let geo = {lat:NaN, lon:NaN, alt:NaN, acc:NaN};
+  let geoWatchId = null;
   const startStamp = fileStamp(new Date());
   const filename = "env_log_" + startStamp + ".csv";
 
@@ -201,7 +209,8 @@
 
     if(!recording) return;
     const ts=nowStamp();
-    rows.push([ts, t.toFixed(1), h.toFixed(1), pr.toFixed(1)]);
+    rows.push([ts, t.toFixed(1), h.toFixed(1), pr.toFixed(1),
+               fmtNum(geo.lat,6), fmtNum(geo.lon,6), fmtNum(geo.alt,1), fmtNum(geo.acc,1)]);
     $("count").textContent=rows.length;
     $("lastTs").textContent=ts.slice(11);
     setExportEnabled(true);
@@ -216,8 +225,10 @@
     ).join("");
   }
 
+  function fmtNum(v,nd){ return (v===v) ? v.toFixed(nd) : ""; }  // NaN は空欄
+
   function buildCSV(){
-    return "timestamp,temp_C,hum_pct,pres_hPa\n" + rows.map(r=>r.join(",")).join("\n") + "\n";
+    return "timestamp,temp_C,hum_pct,pres_hPa,lat,lon,alt_m,h_acc_m\n" + rows.map(r=>r.join(",")).join("\n") + "\n";
   }
 
   async function share(){
@@ -270,7 +281,27 @@
     try{ if("wakeLock" in navigator){ wakeLock=await navigator.wakeLock.request("screen"); } }catch(e){}
   }
 
+  function startGeo(){
+    if(!navigator.geolocation){ $("loc").textContent="非対応"; return; }
+    if(geoWatchId!==null) return;
+    geoWatchId = navigator.geolocation.watchPosition(
+      pos=>{
+        const c=pos.coords;
+        geo.lat=c.latitude; geo.lon=c.longitude;
+        geo.alt=(c.altitude==null)?NaN:c.altitude;
+        geo.acc=(c.accuracy==null)?NaN:c.accuracy;
+        $("loc").textContent =
+          c.latitude.toFixed(5)+", "+c.longitude.toFixed(5)+
+          "  alt "+(geo.alt===geo.alt?geo.alt.toFixed(0):"--")+"m"+
+          "  ±"+(geo.acc===geo.acc?geo.acc.toFixed(0):"--")+"m";
+      },
+      err=>{ $("loc").textContent="位置エラー ("+err.code+")"; },
+      { enableHighAccuracy:true, maximumAge:2000, timeout:15000 }
+    );
+  }
+
   $("connectBtn").addEventListener("click", ()=>{
+    startGeo();
     if(device && device.gatt && device.gatt.connected) disconnect(); else connect();
   });
   $("recBtn").addEventListener("click", toggleRec);
@@ -278,6 +309,8 @@
   $("shareBtn").addEventListener("click", share);
   $("dlBtn").addEventListener("click", download);
   $("copyBtn").addEventListener("click", copy);
+
+  startGeo();  // ページを開いた時点で位置情報の取得を開始（許可ダイアログが出ます）
 </script>
 </body>
 </html>
